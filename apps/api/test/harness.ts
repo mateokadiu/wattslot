@@ -26,7 +26,8 @@ export function migrationStatements(): string[] {
     .filter((sql) => sql.length > 0);
 }
 
-const FIXTURES: Record<string, string> = {
+/** The recorded response served for each Energi Data Service dataset. */
+export const FIXTURES: Record<string, string> = {
   DayAheadPrices: 'dayahead-2026-10-28.json',
   CO2EmisProg: 'co2-forecast-2026-10-28-dk2-night.json',
   CO2Emis: 'co2-forecast-2026-10-28-dk2-night.json',

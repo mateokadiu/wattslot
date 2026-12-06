@@ -39,13 +39,15 @@ const statusRoute = createRoute({
 export const statusRoutes = new OpenAPIHono<AppEnv>().openapi(statusRoute, async (c) => {
   const db = drizzle(c.env.DB);
   const states = await db.select().from(schema.ingestState);
+  // One lookup per zone reads a single primary-key entry each; GROUP BY zone would read them all.
+  const p = schema.spotPrices;
+  const { code } = schema.priceZones;
   const latest = await db
     .select({
-      zone: schema.spotPrices.zone,
-      slot: sql<number>`max(${schema.spotPrices.slotStartMs})`,
+      zone: code,
+      slot: sql<number | null>`(select max(${p.slotStartMs}) from ${p} where ${p.zone} = ${code})`,
     })
-    .from(schema.spotPrices)
-    .groupBy(schema.spotPrices.zone);
+    .from(schema.priceZones);
   const degraded = await db
     .select({
       gln: schema.gridCompanies.gln,
@@ -67,7 +69,7 @@ export const statusRoutes = new OpenAPIHono<AppEnv>().openapi(statusRoute, async
         };
       }),
       latestPriceSlot: Object.fromEntries(
-        latest.map((r) => [r.zone, new Date(r.slot).toISOString()]),
+        latest.flatMap((r) => (r.slot === null ? [] : [[r.zone, new Date(r.slot).toISOString()]])),
       ),
       degradedGridCompanies: degraded.map((d) => ({
         gln: d.gln,

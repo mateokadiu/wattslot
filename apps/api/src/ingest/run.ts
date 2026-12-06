@@ -1,3 +1,5 @@
+// An explicit import (not the ambient Workers global) so tests type-check under Node too.
+import type { D1Database } from '@cloudflare/workers-types';
 import { createEdsClient, EdsRateLimitError } from '@wattslot/eds-client';
 import {
   addDays,
@@ -195,8 +197,18 @@ const OWNER_RETENTION_DAYS = 90;
 const cleanup: Runner = async ({ d1, clock }) => {
   const beforeMs = clock.nowMs - RETENTION_DAYS * 86_400_000;
   const [spot, co2, outages, stuck, jobs, owners] = await d1.batch([
-    d1.prepare('delete from spot_prices where slot_start_ms < ?').bind(beforeMs),
-    d1.prepare('delete from co2_intensity where time_ms < ?').bind(beforeMs),
+    // Naming the zones lets both deletes search the primary key instead of scanning the table,
+    // which matters if a failed cleanup retries every ten minutes (see store.ts).
+    d1
+      .prepare(
+        'delete from spot_prices where zone in (select code from price_zones) and slot_start_ms < ?',
+      )
+      .bind(beforeMs),
+    d1
+      .prepare(
+        'delete from co2_intensity where zone in (select code from price_zones) and time_ms < ?',
+      )
+      .bind(beforeMs),
     // Outages are only shown while current; keep ended ones a month, then let them go.
     d1
       .prepare('delete from outages where gone_ms < ?')
