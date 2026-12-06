@@ -58,12 +58,13 @@ const RETRY_AFTER_FAILURE_MS = 10 * 60_000;
 /** Fetches day-ahead prices only for days that are still incomplete; writes only what changed. */
 const dayAhead: Runner = async ({ db, d1, eds, clock }) => {
   const zones = await loadZones(db);
+  const codes = zones.map((z) => z.code);
   const days = dayAheadTargetDays(clock);
   const incomplete: string[] = [];
   for (const day of days) {
     const from = localMidnight(day, DK_TIME_ZONE);
     const to = localMidnight(addDays(day, 1), DK_TIME_ZONE);
-    const counts = await countSpotSlots(db, from, to);
+    const counts = await countSpotSlots(db, codes, from, to);
     const expected = (to - from) / 900_000;
     if (zones.some((z) => (counts.get(z.code) ?? 0) < expected)) incomplete.push(day);
   }
@@ -75,6 +76,7 @@ const dayAhead: Runner = async ({ db, d1, eds, clock }) => {
   const rows = toSpotRows(prices, zones);
   const stored = await loadSpotPrices(
     db,
+    codes,
     localMidnight(first, DK_TIME_ZONE),
     localMidnight(end, DK_TIME_ZONE),
   );
@@ -97,7 +99,7 @@ function co2Runner(kind: 'forecast' | 'actual'): Runner {
     if (slots.length === 0) return { rows: 0 };
     const minMs = Math.min(...slots.map((s) => s.slotStartMs));
     const maxMs = Math.max(...slots.map((s) => s.slotStartMs));
-    const stored = await loadCo2(db, kind, minMs, maxMs + 1);
+    const stored = await loadCo2(db, DANISH_ZONES, kind, minMs, maxMs + 1);
     const changed = changedCo2(slots, stored);
     await upsertCo2(d1, kind, changed, clock.nowMs);
     return { slots: slots.length, written: changed.length };

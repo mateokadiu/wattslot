@@ -60,9 +60,13 @@ export async function recordTask(
     .onConflictDoUpdate({ target: t.task, set: { ...values, task: undefined } });
 }
 
+// Range reads below name their zones: the primary keys lead with zone, so a time range alone
+// scans the whole table on every tick, and D1's free plan counts every row read.
+
 /** Number of stored slots per zone in [fromMs, toMs). */
 export async function countSpotSlots(
   db: Db,
+  zones: readonly string[],
   fromMs: number,
   toMs: number,
 ): Promise<Map<string, number>> {
@@ -70,7 +74,7 @@ export async function countSpotSlots(
   const rows = await db
     .select({ zone: t.zone, n: sql<number>`count(*)` })
     .from(t)
-    .where(and(gte(t.slotStartMs, fromMs), lt(t.slotStartMs, toMs)))
+    .where(and(inArray(t.zone, [...zones]), gte(t.slotStartMs, fromMs), lt(t.slotStartMs, toMs)))
     .groupBy(t.zone);
   return new Map(rows.map((r) => [r.zone, r.n]));
 }
@@ -78,6 +82,7 @@ export async function countSpotSlots(
 /** Stored prices in [fromMs, toMs), keyed `zone|slotStartMs`, for writing only what changed. */
 export async function loadSpotPrices(
   db: Db,
+  zones: readonly string[],
   fromMs: number,
   toMs: number,
 ): Promise<Map<string, string>> {
@@ -85,7 +90,7 @@ export async function loadSpotPrices(
   const rows = await db
     .select({ zone: t.zone, slot: t.slotStartMs, price: t.priceMicro, eur: t.priceEurMicro })
     .from(t)
-    .where(and(gte(t.slotStartMs, fromMs), lt(t.slotStartMs, toMs)));
+    .where(and(inArray(t.zone, [...zones]), gte(t.slotStartMs, fromMs), lt(t.slotStartMs, toMs)));
   return new Map(rows.map((r) => [`${r.zone}|${r.slot}`, `${r.price}|${r.eur}`]));
 }
 
@@ -112,6 +117,7 @@ export async function upsertSpotPrices(d1: D1Database, rows: readonly SpotRow[],
 
 export async function loadCo2(
   db: Db,
+  zones: readonly string[],
   kind: 'forecast' | 'actual',
   fromMs: number,
   toMs: number,
@@ -120,7 +126,9 @@ export async function loadCo2(
   const rows = await db
     .select({ zone: t.zone, timeMs: t.timeMs, gPerKwh: t.gPerKwh })
     .from(t)
-    .where(and(eq(t.kind, kind), gte(t.timeMs, fromMs), lt(t.timeMs, toMs)));
+    .where(
+      and(inArray(t.zone, [...zones]), eq(t.kind, kind), gte(t.timeMs, fromMs), lt(t.timeMs, toMs)),
+    );
   return new Map(rows.map((r) => [`${r.zone}|${r.timeMs}`, r.gPerKwh]));
 }
 
